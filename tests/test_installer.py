@@ -18,6 +18,9 @@ installer = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(installer)
 
 
+_REAL_INSTALL_RUNTIME = installer._install_runtime
+
+
 @pytest.fixture
 def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     home = tmp_path / "home"
@@ -181,3 +184,35 @@ def test_launcher_passes_metacharacters_as_literal_arguments(
     assert process.returncode == 0
     assert process.stdout.strip() == argument
     assert not sentinel.exists()
+
+
+def test_runtime_links_interpreter_on_posix(isolated: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    if sys.platform == "win32":
+        pytest.skip("Windows runtimes copy the interpreter")
+    monkeypatch.setattr(installer, "_run_checked", lambda *args, **kwargs: None)
+    runtime = _REAL_INSTALL_RUNTIME(None, False)
+    python = runtime / "bin/python3"
+    assert python.is_symlink()
+    process = subprocess.run(  # noqa: S603
+        [str(python), "-m", "pip", "--version"], check=False, capture_output=True, text=True
+    )
+    assert process.returncode == 0, process.stderr
+
+
+def test_failed_environment_restores_previous_runtime(
+    isolated: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert installer.main(["--platform", "claude", "--global"]) == 0
+    runtime = installer._runtime_dir(None)
+    (runtime / "previous").write_text("keep", encoding="utf-8")
+
+    def broken_create(self: object, location: Path) -> None:
+        Path(location).mkdir(parents=True)
+        raise subprocess.CalledProcessError(1, ["python3", "-m", "ensurepip"])
+
+    monkeypatch.setattr(installer.venv.EnvBuilder, "create", broken_create)
+    monkeypatch.setattr(installer, "_install_runtime", _REAL_INSTALL_RUNTIME)
+    assert installer.main(["--platform", "claude", "--global", "--update"]) == 1
+    assert "Installation error" in capsys.readouterr().err
+    assert (runtime / "previous").read_text(encoding="utf-8") == "keep"
+    assert not list(runtime.parent.glob("*.backup-*"))

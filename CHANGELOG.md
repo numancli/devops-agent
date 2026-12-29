@@ -2,6 +2,11 @@
 
 All notable changes to DevOps Agent will be documented here. The project uses semantic versioning for the Python package; provider behavior is also constrained by the installed provider CLI version.
 
+## [Unreleased]
+
+- Fixed installation with relocatable Python builds, such as uv-managed Python on macOS, by symlinking the interpreter into the runtime on POSIX.
+- A failed virtual environment creation now reports an installation error, removes the partial runtime, and restores the previous one.
+
 ## [0.3.0] - 2026-11-10
 
 - Documented current Claude 5.5 / Fable and GPT-6 family model guidance, Agent Skills packaging, and short-description authoring rules in `docs/models-and-harness.md`.

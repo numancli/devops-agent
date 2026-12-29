@@ -142,7 +142,9 @@ def _install_runtime(project: Path | None, update: bool) -> Path:
     if backup is not None:
         runtime.rename(backup)
     try:
-        venv.EnvBuilder(with_pip=True).create(runtime)
+        # Copied interpreters cannot find their standard library in relocatable builds
+        # such as uv-managed Python on macOS, so link to the base interpreter on POSIX.
+        venv.EnvBuilder(with_pip=True, symlinks=os.name != "nt").create(runtime)
         pip = runtime / ("Scripts/pip.exe" if os.name == "nt" else "bin/pip")
         _run_checked([str(pip), "install", "--disable-pip-version-check", str(REPO_ROOT)], timeout=600)
         _run_checked([str(_executable(runtime)), "--help"], timeout=30)
@@ -151,7 +153,7 @@ def _install_runtime(project: Path | None, update: bool) -> Path:
             encoding="utf-8",
         )
         return runtime
-    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+    except (OSError, RuntimeError, subprocess.SubprocessError):
         if runtime.exists():
             shutil.rmtree(runtime)
         if backup is not None:
@@ -345,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Invoke as $devops in Codex or /devops in Claude Code or Cursor.")
         print("In Antigravity App or CLI, use /devops; in its IDE, select the devops skill.")
         return 0
-    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"Installation error: {exc}", file=sys.stderr)
         return 1
 
